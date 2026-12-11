@@ -4,6 +4,7 @@ Upload contracts, policies, manuals or reports, ask questions in plain language,
 
 Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, and Google Gemini.
 
+> **Live demo:** _URL to be added_ (free hosting: the first request after 15 minutes idle takes about a minute while the API wakes up)  
 > **Demo video:** _link to be added_
 
 ---
@@ -40,7 +41,7 @@ pnpm typecheck && pnpm --filter web lint
 | What users told us | What DocChat does |
 |---|---|
 | *"A wrong answer is worse than no answer, and I need to see where each answer came from."* | Every claim carries a citation `[n]` with a word-for-word quote. **The server checks each quote against the passage it cites before the answer is shown.** Invented quotes are removed; if none survive, the user gets "I couldn't find this in your documents." If nothing relevant is retrieved, the answer model isn't called at all. Clicking a citation shows the quote (table rows with their header), the document, version, section and page, and a link to open the original at that page. |
-| *"My documents are private."* | Every query filters by the logged-in user, **inside the SQL**, including the retrieval query itself. Another user's document or chat returns 404, never 403. Files are stored under server-generated IDs, served only to their owner, with `Cache-Control: no-store`. Tests try to read, delete, scope questions to, and retrieve from another user's data. |
+| *"My documents are private."* | Every query filters by the logged-in user, **inside the SQL**, including the retrieval query itself. Another user's document or chat returns 404, never 403. Uploaded files are stored in Postgres, served only to their owner, with `Cache-Control: no-store`. Tests try to read, delete, scope questions to, and retrieve from another user's data. |
 | *"I upload newer versions. Answers can't come from the old one."* | Uploading a file with an existing document's name asks: *new version, or keep both?* A new version is processed in the background while the old one keeps answering. Then **in one transaction** it becomes current and the old version's text, embeddings and file are deleted. An older upload that finishes late can never replace a newer one. Past answers that cited the old version are marked "a newer version has been uploaded". |
 | *"My files are long PDFs full of tables."* | PDF pages are transcribed to Markdown by Gemini (tables become Markdown tables) and **checked against the PDF's own text layer**: the transcription may not contain numbers the page doesn't, and must keep at least 85% of its words. Pages that fail fall back to plain text, with a visible warning. Chunking never splits a table: large tables are split by rows with the header repeated, and tables continuing onto the next page are joined. Scanned pages are read from the image and flagged as unverified. |
 | *"Half my documents were written by other people."* | Each upload gets a short summary and suggested questions. Document text is treated as **untrusted data** in every prompt. Documents containing instructions aimed at an AI are flagged on upload, and those instructions are ignored when answering (tested with a planted "ignore all previous instructions"). |
@@ -115,7 +116,7 @@ packages/shared/  zod schemas + DTO types used by both
 
 **1. "No source, no answer" (the decision I'd defend hardest).** The answer is shown only after every quote is checked against the cited passage. The cost is that answers don't stream word by word: the user sees progress updates for a few seconds instead. A partly wrong answer that streams quickly is the exact failure users described ("a wrong answer is worse than no answer"). A model can produce a confident sentence with a made-up citation; it can't make an invented quote appear in a passage. The check runs in code, not in the prompt, so it doesn't depend on the model behaving.
 
-**2. One Postgres for everything.** Vectors (pgvector), keyword search (tsvector), documents, chats and the job queue all live in one database. Privacy is enforced in the same SQL statement that searches, a version switch is one transaction, and delete is one transaction plus removing the files. With a separate vector database, each of these would mean keeping two systems in sync. The cost is scale: pgvector HNSW is fine to millions of chunks, and beyond that I'd split it out.
+**2. One Postgres for everything.** Vectors (pgvector), keyword search (tsvector), documents, the uploaded files themselves, chats and the job queue all live in one database. Privacy is enforced in the same SQL statement that searches, a version switch is one transaction, and delete is a single transaction that removes the file and everything derived from it. With a separate vector database, each of these would mean keeping two systems in sync. The cost is scale: pgvector HNSW is fine to millions of chunks, and beyond that I'd split it out.
 
 **3. LLM transcription for PDFs, verified against the text layer.** Text-extraction libraries flatten tables into a jumble of numbers, so the model can't tell which number goes with which column. Vision models read tables well but can quietly "fix" numbers. Using the model for layout and the PDF's own text as the reference gives table structure without trusting the model's figures. The costs: one model call per 8 pages at upload, and a 15% word tolerance for reformatting.
 
@@ -150,7 +151,7 @@ packages/shared/  zod schemas + DTO types used by both
 4. **Prompt injection.** Delimiting, flagging and instructions reduce it, and the quote check limits what an injected answer can claim. But a document could still try to steer *which* true passages are cited, so it isn't solved.
 5. **Free-tier latency and quotas.** Answers usually take about 5–10 s but can exceed 60 s when Gemini is overloaded, and large uploads are slow. A paid key fixes most of this, and the worker would also need per-user fairness.
 6. **Parsing edge cases.** Multi-column layouts, rotated tables, form fields and handwriting can still go wrong. The check catches invented numbers, not reordered ones (a swapped column can still pass).
-7. **Operational gaps for v1.** No account deletion UI, no audit log, no per-user storage quota beyond a document limit, no malware scanning of uploads, and single-region local file storage.
+7. **Operational gaps for v1.** No account deletion UI, no audit log, no per-user storage quota beyond a document limit, no malware scanning of uploads, and files kept in Postgres (fine for documents up to tens of MB; at scale they'd move to object storage with the same delete rules).
 
 ---
 
@@ -166,6 +167,10 @@ I built this with **Claude Code**.
 
 ---
 
+## Deployment
+
+The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [`render.yaml`](render.yaml)) and **Neon** (Postgres with pgvector). The browser still talks only to the web origin, which forwards `/api/*` to Render (`API_URL` at build time). Storing files in Postgres is what makes a host with a throwaway disk work. The demo sets `NEXT_PUBLIC_DEMO_NOTICE` (a "don't upload sensitive documents" banner), `DAILY_QUESTION_LIMIT=30` and `MAX_UPLOAD_MB=4` (the Vercel proxy's body limit) to protect the shared free Gemini quota.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -178,6 +183,9 @@ I built this with **Claude Code**.
 | `GEMINI_FALLBACK_MODELS` | `gemini-2.5-flash,gemini-3.5-flash-lite` | Tried in order on 429/503 |
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` / `MAX_DOCUMENTS_PER_USER` | 50 / 400 / 100 | Limits |
 | `WEB_PORT` | 3000 | Host port (Docker) |
+| `DAILY_QUESTION_LIMIT` | 0 (off) | Questions per user per 24 h |
+| `TRUST_PROXY` | 1 | Proxies in front of the API (2 on Vercel + Render) |
+| `NEXT_PUBLIC_DEMO_NOTICE` | (none) | Banner text on the web app |
 | `COOKIE_SECURE` | `auto` (secure in production) | Compose sets `false` for plain-http localhost |
 
 ## Tests

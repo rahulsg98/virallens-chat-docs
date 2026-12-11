@@ -1,21 +1,20 @@
-import { existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { createApp } from "../src/app";
 import { db, pool, schema } from "../src/db/client";
 import { setAi } from "../src/ai";
 import { processVersion } from "../src/ingest/pipeline";
 import { runJob } from "../src/ingest/worker";
 import { REDACTED_ANSWER } from "../src/services/documents";
-import { config } from "../src/config";
 import { cleanupUsers, fakeAi, fakeVector, newUser } from "./helpers";
 
 const app = createApp();
 const md = (body: string) => Buffer.from(`# Handbook\n\n## Leave\n\n${body}\n`);
-const storagePath = (key: string) => resolve(config.STORAGE_DIR, key);
+const filesOf = (versionIds: string[]) =>
+  db.select({ id: schema.versionFiles.versionId }).from(schema.versionFiles).where(inArray(schema.versionFiles.versionId, versionIds));
 
 async function upload(cookie: string, name: string, data: Buffer, fields: Record<string, string> = {}) {
   let req = request(app).post("/api/documents").set("Cookie", cookie);
@@ -174,7 +173,7 @@ describe("versions", () => {
     const v1 = await upload(alice.cookie, "policy.md", md("Annual leave is 18 days."));
     const id = v1.body.document.id;
     await processVersion(v1.body.document.pending.id);
-    const v1Key = (await versionsOf(id))[0]!.storageKey;
+    const v1Id = (await versionsOf(id))[0]!.id;
 
     const v2 = await request(app).post(`/api/documents/${id}/versions`).set("Cookie", alice.cookie)
       .attach("file", md("Annual leave is 20 days."), "policy-2026.md");
@@ -189,7 +188,8 @@ describe("versions", () => {
     const text = (await chunksOf(id)).map((c) => c.content).join("\n");
     expect(text).toContain("20 days");
     expect(text).not.toContain("18 days");
-    expect(existsSync(storagePath(v1Key))).toBe(false);
+    expect(await filesOf([v1Id])).toHaveLength(0); // replaced file is gone
+    expect(await filesOf([vs.find((v) => v.isCurrent)!.id])).toHaveLength(1);
   });
 
   it("never lets an older version that finishes late replace a newer one", async () => {
@@ -224,7 +224,7 @@ describe("delete", () => {
     const res = await upload(alice.cookie, "to-delete.md", md("Secret project codename is Bluebird."));
     const id = res.body.document.id;
     await processVersion(res.body.document.pending.id);
-    const keys = (await versionsOf(id)).map((v) => v.storageKey);
+    const versionIds = (await versionsOf(id)).map((v) => v.id);
     const [chunk] = await chunksOf(id);
 
     // An answer that cited this document.
@@ -239,7 +239,7 @@ describe("delete", () => {
 
     expect(await versionsOf(id)).toHaveLength(0);
     expect(await chunksOf(id)).toHaveLength(0);
-    for (const k of keys) expect(existsSync(storagePath(k))).toBe(false);
+    expect(await filesOf(versionIds)).toHaveLength(0);
     const [a] = await db.select().from(schema.messages).where(eq(schema.messages.id, answer!.id));
     expect(a!.content).toBe(REDACTED_ANSWER);
     expect(a!.content).not.toContain("Bluebird");

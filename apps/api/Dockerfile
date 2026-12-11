@@ -21,10 +21,9 @@ FROM node:22-slim AS runtime
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /out .
-RUN mkdir -p /data/storage && chown -R node:node /data
 USER node
-ENV STORAGE_DIR=/data/storage API_PORT=4000
+# Listens on $PORT when the host sets it (Render), else 4000.
 EXPOSE 4000
-HEALTHCHECK --interval=5s --timeout=3s --retries=20 CMD node -e "fetch('http://localhost:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+HEALTHCHECK --interval=5s --timeout=3s --retries=20 CMD node -e "fetch('http://localhost:'+(process.env.PORT||4000)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 # Apply migrations, then start the API (which also runs the ingestion worker).
 CMD ["sh", "-c", "node dist/db/migrate.js && exec node dist/index.js"]

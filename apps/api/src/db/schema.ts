@@ -17,6 +17,7 @@ import { DOCUMENT_STATUSES } from "@docchat/shared";
 import { EMBEDDING_DIMENSIONS } from "../config";
 
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -54,7 +55,6 @@ export const documentVersions = pgTable(
     mimeType: text("mime_type").notNull(),
     sizeBytes: integer("size_bytes").notNull(),
     sha256: text("sha256").notNull(),
-    storageKey: text("storage_key").notNull(),
     status: documentStatus("status").notNull().default("pending"),
     error: text("error"),
     pageCount: integer("page_count"),
@@ -77,6 +77,18 @@ export const documentVersions = pgTable(
     index("document_versions_user_idx").on(t.userId),
   ],
 );
+
+/**
+ * The uploaded file itself. Kept in Postgres (not on disk) so it is deleted in the same
+ * transaction as everything derived from it, and so hosts with ephemeral disks work.
+ */
+export const versionFiles = pgTable("version_files", {
+  versionId: uuid("version_id")
+    .primaryKey()
+    .references(() => documentVersions.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  data: bytea("data").notNull(),
+});
 
 export const chunks = pgTable(
   "chunks",

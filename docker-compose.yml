@@ -35,9 +35,7 @@ services:
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
       # Served over plain http on localhost; set to "true" behind HTTPS.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
-    volumes:
-      - uploads:/data/storage
-    # Not published: only reachable from the web container.
+    # Not published: only reachable from the web container. Uploaded files live in Postgres.
 
   web:
     build:
@@ -53,4 +51,3 @@ services:
 
 volumes:
   pgdata:
-  uploads:

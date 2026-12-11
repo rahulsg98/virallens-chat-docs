@@ -11,7 +11,6 @@ export default defineConfig({
     env: {
       TEST_DATABASE_URL,
       DATABASE_URL: TEST_DATABASE_URL,
-      STORAGE_DIR: "./.test-storage",
       INGEST_WORKER: "false",
     },
   },

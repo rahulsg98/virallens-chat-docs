@@ -3,7 +3,7 @@ import { rateLimit } from "express-rate-limit";
 import { askSchema, type AskEvent } from "@docchat/shared";
 import { config } from "../config";
 import { requireUser, userIdOf } from "../middleware/auth";
-import { ask, assertOwnedDocuments, createChat, deleteChat, getMessages, getOwnedChat, listChats } from "../services/chats";
+import { ask, assertDailyQuota, assertOwnedDocuments, createChat, deleteChat, getMessages, getOwnedChat, listChats } from "../services/chats";
 
 const askLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -44,6 +44,7 @@ chatsRouter.post("/:id/messages", askLimiter, async (req, res) => {
   // Ownership checks must happen before streaming starts, so they can return a real 404.
   await getOwnedChat(userId, chatId);
   if (input.documentIds?.length) await assertOwnedDocuments(userId, input.documentIds);
+  await assertDailyQuota(userId);
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",

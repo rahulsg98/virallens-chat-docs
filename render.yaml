@@ -1,0 +1,28 @@
+# Render Blueprint for the API. Postgres is external (Neon, with pgvector); the web app is on Vercel.
+services:
+  - type: web
+    name: docchat-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Neon connection string (sslmode=require)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WEB_ORIGIN
+        sync: false # the Vercel URL
+      - key: DAILY_QUESTION_LIMIT
+        value: "30"
+      - key: MAX_UPLOAD_MB
+        value: "4" # Vercel's proxy limits request bodies to ~4.5 MB
+      - key: MAX_DOCUMENTS_PER_USER
+        value: "20"
+      - key: TRUST_PROXY
+        value: "2" # Vercel edge + Render load balancer

@@ -3,7 +3,6 @@ import multer from "multer";
 import { rateLimit } from "express-rate-limit";
 import { config } from "../config";
 import { badRequest } from "../lib/errors";
-import { getFile } from "../lib/storage";
 import { requireUser, userIdOf } from "../middleware/auth";
 import { kickWorker } from "../ingest/worker";
 import {
@@ -72,11 +71,10 @@ documentsRouter.post("/:id/versions/:versionId/retry", async (req, res) => {
 
 documentsRouter.get("/:id/file", async (req, res) => {
   const v = await currentFile(userIdOf(req), req.params.id);
-  const data = await getFile(v.storageKey);
   res.setHeader("Content-Type", v.mimeType);
   res.setHeader("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(v.filename)}`);
   res.setHeader("Cache-Control", "private, no-store");
-  res.send(data);
+  res.send(v.data);
 });
 
 documentsRouter.delete("/:id", async (req, res) => {

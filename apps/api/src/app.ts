@@ -5,11 +5,12 @@ import { authRouter } from "./routes/auth";
 import { documentsRouter } from "./routes/documents";
 import { chatsRouter } from "./routes/chats";
 import { errorHandler } from "./middleware/error";
+import { config } from "./config";
 
 export function createApp() {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", 1);
+  app.set("trust proxy", config.TRUST_PROXY);
   app.use(helmet());
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());

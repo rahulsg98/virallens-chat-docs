@@ -17,9 +17,13 @@ const envSchema = z.object({
     .refine((s) => !s.startsWith("change-me"), "JWT_SECRET is still the example value; generate one with: openssl rand -base64 48"),
   /** "auto" = secure cookies in production. Set "false" only for plain-http local runs. */
   COOKIE_SECURE: z.enum(["auto", "true", "false"]).default("auto"),
-  API_PORT: z.coerce.number().int().default(4000),
+  // Render and similar hosts provide PORT.
+  API_PORT: z.coerce.number().int().default(Number(process.env.PORT ?? 4000)),
+  /** Number of proxies in front of the API (Vercel + Render = 2), so rate limits see the real client IP. */
+  TRUST_PROXY: z.coerce.number().int().min(0).default(1),
+  /** Questions per user per 24 h. 0 = unlimited. Protects a shared AI quota on public demos. */
+  DAILY_QUESTION_LIMIT: z.coerce.number().int().min(0).default(0),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
-  STORAGE_DIR: z.string().default("./storage"),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
   MAX_PDF_PAGES: z.coerce.number().int().positive().default(400),
   MAX_DOCUMENTS_PER_USER: z.coerce.number().int().positive().default(100),

@@ -4,10 +4,9 @@ import type { DocumentDTO, VersionDTO } from "@docchat/shared";
 import { config } from "../config";
 import { db, schema } from "../db/client";
 import { HttpError, notFound } from "../lib/errors";
-import { deleteDocumentFiles, deleteFile, putFile, versionKey } from "../lib/storage";
 import { MIME_BY_KIND, cleanFilename, detectKind, titleFromFilename } from "../ingest/detect";
 
-const { documents, documentVersions: versions, citations, messages } = schema;
+const { documents, documentVersions: versions, versionFiles, citations, messages } = schema;
 type VersionRow = typeof versions.$inferSelect;
 
 export const REDACTED_ANSWER = "This answer was removed because a document it was based on was deleted.";
@@ -120,28 +119,21 @@ export async function createDocument(userId: string, file: Upload, opts: { title
 
   const documentId = randomUUID();
   const versionId = randomUUID();
-  const storageKey = versionKey(userId, documentId, versionId, kind);
-  await putFile(storageKey, file.buffer);
-  try {
-    await db.transaction(async (tx) => {
-      await tx.insert(documents).values({ id: documentId, userId, title });
-      await tx.insert(versions).values({
-        id: versionId,
-        documentId,
-        userId,
-        versionNumber: 1,
-        filename,
-        mimeType: MIME_BY_KIND[kind],
-        sizeBytes: file.buffer.length,
-        sha256,
-        storageKey,
-        stage: "Queued",
-      });
+  await db.transaction(async (tx) => {
+    await tx.insert(documents).values({ id: documentId, userId, title });
+    await tx.insert(versions).values({
+      id: versionId,
+      documentId,
+      userId,
+      versionNumber: 1,
+      filename,
+      mimeType: MIME_BY_KIND[kind],
+      sizeBytes: file.buffer.length,
+      sha256,
+      stage: "Queued",
     });
-  } catch (err) {
-    await deleteDocumentFiles(userId, documentId);
-    throw err;
-  }
+    await tx.insert(versionFiles).values({ versionId, userId, data: file.buffer });
+  });
   return getDocument(userId, documentId);
 }
 
@@ -149,34 +141,27 @@ export async function addVersion(userId: string, documentId: string, file: Uploa
   const doc = await getOwnedDocument(userId, documentId);
   const { filename, kind, sha256 } = inspect(file);
   const versionId = randomUUID();
-  const storageKey = versionKey(userId, doc.id, versionId, kind);
-  await putFile(storageKey, file.buffer);
-  try {
-    await db.transaction(async (tx) => {
-      await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, doc.id)).for("update");
-      const existing = await tx.select().from(versions).where(eq(versions.documentId, doc.id));
-      const current = existing.find((v) => v.isCurrent);
-      if (current?.sha256 === sha256) {
-        throw new HttpError(409, "identical_version", "This file is identical to the current version.");
-      }
-      const next = Math.max(0, ...existing.map((v) => v.versionNumber)) + 1;
-      await tx.insert(versions).values({
-        id: versionId,
-        documentId: doc.id,
-        userId,
-        versionNumber: next,
-        filename,
-        mimeType: MIME_BY_KIND[kind],
-        sizeBytes: file.buffer.length,
-        sha256,
-        storageKey,
-        stage: "Queued",
-      });
+  await db.transaction(async (tx) => {
+    await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, doc.id)).for("update");
+    const existing = await tx.select().from(versions).where(eq(versions.documentId, doc.id));
+    const current = existing.find((v) => v.isCurrent);
+    if (current?.sha256 === sha256) {
+      throw new HttpError(409, "identical_version", "This file is identical to the current version.");
+    }
+    const next = Math.max(0, ...existing.map((v) => v.versionNumber)) + 1;
+    await tx.insert(versions).values({
+      id: versionId,
+      documentId: doc.id,
+      userId,
+      versionNumber: next,
+      filename,
+      mimeType: MIME_BY_KIND[kind],
+      sizeBytes: file.buffer.length,
+      sha256,
+      stage: "Queued",
     });
-  } catch (err) {
-    await deleteFile(storageKey);
-    throw err;
-  }
+    await tx.insert(versionFiles).values({ versionId, userId, data: file.buffer });
+  });
   return getDocument(userId, doc.id);
 }
 
@@ -211,10 +196,10 @@ export async function deleteDocument(userId: string, documentId: string) {
         .set({ content: REDACTED_ANSWER, outcome: "source_deleted" })
         .where(and(inArray(messages.id, ids), eq(messages.userId, userId)));
     }
+    // Cascades to versions, stored files, chunks and embeddings.
     await tx.delete(documents).where(and(eq(documents.id, doc.id), eq(documents.userId, userId)));
     return ids.length;
   });
-  await deleteDocumentFiles(userId, doc.id);
   return { redactedAnswers: redacted };
 }
 
@@ -224,5 +209,7 @@ export async function currentFile(userId: string, documentId: string) {
     where: and(eq(versions.documentId, doc.id), eq(versions.userId, userId), eq(versions.isCurrent, true)),
   });
   if (!v) throw notFound("File");
-  return v;
+  const [file] = await db.select({ data: versionFiles.data }).from(versionFiles).where(eq(versionFiles.versionId, v.id));
+  if (!file) throw notFound("File");
+  return { ...v, data: file.data };
 }

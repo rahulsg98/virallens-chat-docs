@@ -2,7 +2,8 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import type { AskEvent, ChatDTO, CitationDTO, MessageDTO, MessageOutcome } from "@docchat/shared";
 import { ai } from "../ai";
 import { db, schema } from "../db/client";
-import { notFound } from "../lib/errors";
+import { HttpError, notFound } from "../lib/errors";
+import { config } from "../config";
 import { hybridSearch, rerank } from "../rag/retrieve";
 import { sectionFor, verifyAnswer } from "../rag/verify";
 import { REDACTED_ANSWER } from "./documents";
@@ -86,6 +87,18 @@ async function attachCitations(userId: string, msgs: (typeof messages.$inferSele
             : "current",
       })),
   }));
+}
+
+/** Enforce DAILY_QUESTION_LIMIT (if set) before any work or streaming starts. */
+export async function assertDailyQuota(userId: string) {
+  if (!config.DAILY_QUESTION_LIMIT) return;
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(messages)
+    .where(and(eq(messages.userId, userId), eq(messages.role, "user"), sql`${messages.createdAt} > now() - interval '24 hours'`));
+  if ((row?.n ?? 0) >= config.DAILY_QUESTION_LIMIT) {
+    throw new HttpError(429, "daily_limit", `This demo allows ${config.DAILY_QUESTION_LIMIT} questions per day per account. Please try again tomorrow.`);
+  }
 }
 
 export async function assertOwnedDocuments(userId: string, documentIds: string[]) {

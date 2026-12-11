@@ -1,13 +1,12 @@
 import { and, eq, sql } from "drizzle-orm";
 import { ai } from "../ai";
 import { db, schema } from "../db/client";
-import { deleteFile, getFile } from "../lib/storage";
 import { UserFacingError } from "../lib/errors";
 import { chunkDocument, embeddingText } from "./chunk";
 import { kindFromMime } from "./detect";
 import { parseFile } from "./parse";
 
-const { documentVersions: versions, documents, chunks } = schema;
+const { documentVersions: versions, documents, chunks, versionFiles } = schema;
 const DESCRIBE_CHARS = 30_000;
 
 async function setStage(versionId: string, stage: string): Promise<void> {
@@ -30,7 +29,9 @@ export async function processVersion(versionId: string): Promise<void> {
   if (!kind) throw new UserFacingError("Unsupported file type.");
 
   await setStage(versionId, "Reading file");
-  const data = await getFile(v.storageKey);
+  const [file] = await db.select({ data: versionFiles.data }).from(versionFiles).where(eq(versionFiles.versionId, v.id));
+  if (!file) return; // deleted meanwhile
+  const data = file.data;
   const parsed = await parseFile(kind, data, (stage) => setStage(versionId, stage));
 
   const drafts = chunkDocument(parsed.pages);
@@ -55,10 +56,10 @@ export async function processVersion(versionId: string): Promise<void> {
     );
   }
 
-  const replacedKey = await db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     // Serialise version switches per document.
     const [doc] = await tx.select({ id: documents.id }).from(documents).where(eq(documents.id, v.documentId)).for("update");
-    if (!doc) return null;
+    if (!doc) return;
 
     for (let i = 0; i < drafts.length; i += 200) {
       await tx.insert(chunks).values(
@@ -97,18 +98,17 @@ export async function processVersion(versionId: string): Promise<void> {
     if (current && current.versionNumber > v.versionNumber) {
       // A newer version finished first. This one must never become searchable.
       await tx.delete(chunks).where(eq(chunks.versionId, v.id));
+      await tx.delete(versionFiles).where(eq(versionFiles.versionId, v.id));
       await tx.update(versions).set({ ...base, stage: "Replaced by a newer version" }).where(eq(versions.id, v.id));
-      return v.storageKey;
+      return;
     }
     if (current) {
+      // The replaced version's text, embeddings and file go in the same transaction.
       await tx.update(versions).set({ isCurrent: false }).where(eq(versions.id, current.id));
       await tx.delete(chunks).where(eq(chunks.versionId, current.id));
+      await tx.delete(versionFiles).where(eq(versionFiles.versionId, current.id));
     }
     await tx.update(versions).set({ ...base, isCurrent: true }).where(eq(versions.id, v.id));
     await tx.update(documents).set({ updatedAt: sql`now()` }).where(eq(documents.id, v.documentId));
-    return current?.storageKey ?? null;
   });
-
-  // Old version's file is no longer needed once nothing can retrieve from it.
-  if (replacedKey) await deleteFile(replacedKey).catch((e) => console.warn("Old file cleanup failed:", e.message));
 }
