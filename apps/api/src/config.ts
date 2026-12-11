@@ -16,6 +16,10 @@ const envSchema = z.object({
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   STORAGE_DIR: z.string().default("./storage"),
   MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
+  MAX_PDF_PAGES: z.coerce.number().int().positive().default(400),
+  MAX_DOCUMENTS_PER_USER: z.coerce.number().int().positive().default(100),
+  /** Set to "false" to skip background processing (tests drive the pipeline directly). */
+  INGEST_WORKER: z.enum(["true", "false"]).default("true"),
   // Optional at boot so auth/tests run without a key; AI features check for it when called.
   GEMINI_API_KEY: z.string().trim().optional(),
   GEMINI_CHAT_MODEL: z.string().default("gemini-3.8-flash"),

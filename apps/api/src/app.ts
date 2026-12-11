@@ -2,6 +2,7 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import helmet from "helmet";
 import { authRouter } from "./routes/auth";
+import { documentsRouter } from "./routes/documents";
 import { errorHandler } from "./middleware/error";
 
 export function createApp() {
@@ -16,6 +17,7 @@ export function createApp() {
     res.json({ ok: true });
   });
   app.use("/api/auth", authRouter);
+  app.use("/api/documents", documentsRouter);
 
   app.use("/api", (_req, res) => {
     res.status(404).json({ error: { code: "not_found", message: "Route not found" } });

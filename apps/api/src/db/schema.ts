@@ -62,9 +62,15 @@ export const documentVersions = pgTable(
     summary: text("summary"),
     suggestedQuestions: jsonb("suggested_questions").$type<string[]>(),
     warnings: jsonb("warnings").$type<string[]>(),
+    /** Human-readable progress, e.g. "Reading pages 9-16 of 40". */
+    stage: text("stage"),
+    attempts: integer("attempts").notNull().default(0),
+    lockedAt: timestamp("locked_at", { withTimezone: true }),
+    processedAt: timestamp("processed_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
+    index("document_versions_queue_idx").on(t.status, t.createdAt),
     uniqueIndex("document_versions_doc_version_uq").on(t.documentId, t.versionNumber),
     // At most one current version per document.
     uniqueIndex("document_versions_one_current_uq").on(t.documentId).where(sql`${t.isCurrent}`),

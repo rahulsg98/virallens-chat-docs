@@ -5,5 +5,6 @@ export default defineConfig({
     environment: "node",
     fileParallelism: false,
     testTimeout: 20000,
+    env: { STORAGE_DIR: "./.test-storage", INGEST_WORKER: "false" },
   },
 });

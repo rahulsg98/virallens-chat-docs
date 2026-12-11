@@ -8,3 +8,4 @@ storage/
 coverage/
 *.log
 .DS_Store
+.test-storage/
