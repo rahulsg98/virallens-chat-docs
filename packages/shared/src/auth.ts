@@ -15,8 +15,25 @@ export const credentialsSchema = z.object({
 
 export type Credentials = z.infer<typeof credentialsSchema>;
 
+export const signupSchema = credentialsSchema
+  .extend({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Enter your name")
+      .max(80, "Name must be at most 80 characters"),
+    confirmPassword: z.string(),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    message: "Passwords don't match",
+    path: ["confirmPassword"],
+  });
+
+export type SignupInput = z.infer<typeof signupSchema>;
+
 export interface PublicUser {
   id: string;
+  name: string;
   email: string;
   createdAt: string;
 }

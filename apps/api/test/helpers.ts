@@ -12,7 +12,7 @@ export const run = `t${Date.now()}`;
 export async function newUser(app: Express, name: string) {
   const res = await request(app)
     .post("/api/auth/signup")
-    .send({ email: `${run}-${name}@test.local`, password: "correct horse battery" })
+    .send({ name, email: `${run}-${name}@test.local`, password: "correct horse battery", confirmPassword: "correct horse battery" })
     .expect(201);
   const cookie = ([] as string[]).concat(res.headers["set-cookie"] ?? []).find((c) => c.startsWith("docchat_session="))!;
   return { cookie: cookie.split(";")[0]!, id: res.body.user.id as string };

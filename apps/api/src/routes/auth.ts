@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { eq } from "drizzle-orm";
-import { credentialsSchema, type PublicUser } from "@docchat/shared";
+import { credentialsSchema, signupSchema, type PublicUser } from "@docchat/shared";
 import { db, schema } from "../db/client";
 import {
   SESSION_COOKIE,
@@ -17,6 +17,7 @@ import { config } from "../config";
 
 const toPublicUser = (u: typeof schema.users.$inferSelect): PublicUser => ({
   id: u.id,
+  name: u.name,
   email: u.email,
   createdAt: u.createdAt.toISOString(),
 });
@@ -32,11 +33,12 @@ const authLimiter = rateLimit({
 export const authRouter = Router();
 
 authRouter.post("/signup", authLimiter, async (req, res) => {
-  const { email, password } = credentialsSchema.parse(req.body);
+  // Confirm-password is checked here too, so the API never relies on the form alone.
+  const { name, email, password } = signupSchema.parse(req.body);
   const passwordHash = await hashPassword(password);
   const [user] = await db
     .insert(schema.users)
-    .values({ email, passwordHash })
+    .values({ name, email, passwordHash })
     .onConflictDoNothing({ target: schema.users.email })
     .returning();
   if (!user) throw new HttpError(409, "email_taken", "An account with this email already exists");

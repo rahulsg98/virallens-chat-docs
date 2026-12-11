@@ -1,4 +1,4 @@
-import type { AskEvent, ChatDTO, DocumentDTO, MessageDTO, PublicUser } from "@docchat/shared";
+import type { AskEvent, ChatDTO, DocumentDTO, MessageDTO, PublicUser, SignupInput } from "@docchat/shared";
 
 export class ApiError extends Error {
   constructor(
@@ -32,7 +32,7 @@ const json = (data: unknown) => JSON.stringify(data);
 export const api = {
   me: () => request<{ user: PublicUser }>("/auth/me"),
   login: (email: string, password: string) => request<{ user: PublicUser }>("/auth/login", { method: "POST", body: json({ email, password }) }),
-  signup: (email: string, password: string) => request<{ user: PublicUser }>("/auth/signup", { method: "POST", body: json({ email, password }) }),
+  signup: (input: SignupInput) => request<{ user: PublicUser }>("/auth/signup", { method: "POST", body: json(input) }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
 
   documents: () => request<{ documents: DocumentDTO[] }>("/documents"),

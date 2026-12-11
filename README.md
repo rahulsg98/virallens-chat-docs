@@ -4,7 +4,7 @@ Upload contracts, policies, manuals or reports, ask questions in plain language,
 
 Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, and Google Gemini.
 
-> **Live demo:** _URL to be added_ (free hosting: the first request after 15 minutes idle takes about a minute while the API wakes up)  
+> **Live demo:** https://virallens-chat-docs.vercel.app (free hosting: the first request after 15 minutes idle takes about a minute while the API wakes up)  
 > **Demo video:** _link to be added_
 
 ---
@@ -47,7 +47,7 @@ pnpm typecheck && pnpm --filter web lint
 | *"Half my documents were written by other people."* | Each upload gets a short summary and suggested questions. Document text is treated as **untrusted data** in every prompt. Documents containing instructions aimed at an AI are flagged on upload, and those instructions are ignored when answering (tested with a planted "ignore all previous instructions"). |
 | *"When I delete something, I expect it to be gone."* | Delete removes the file, every version, all extracted text and embeddings. Answers that were derived from it are **replaced** with "This answer was removed because a document it was based on was deleted", and their citations are deleted. The user's own questions stay. The confirmation dialog says all this before anything happens. |
 
-Also: email/password accounts, chat history, follow-up questions ("what about Germany?") rewritten using the conversation, limiting a question to selected documents, progress updates while answering, live processing status, retry for failed uploads, and a phone layout.
+Also: accounts with name, email and password (confirmed on sign-up), chat history, follow-up questions ("what about Germany?") rewritten using the conversation, limiting a question to selected documents, progress updates while answering, live processing status, retry for failed uploads, and a phone layout.
 
 ---
 

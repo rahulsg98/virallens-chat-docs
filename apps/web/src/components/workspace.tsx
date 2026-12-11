@@ -182,7 +182,9 @@ function WorkspaceInner() {
         ))}
       </nav>
       <div className="flex items-center gap-2 border-t border-zinc-200 p-3 text-xs text-zinc-500">
-        <span className="min-w-0 flex-1 truncate">{user.email}</span>
+        <span className="min-w-0 flex-1 truncate" title={user.email}>
+          {user.name ? <span className="font-medium text-zinc-700">{user.name}</span> : user.email}
+        </span>
         <button onClick={logout} className="flex items-center gap-1 rounded px-1.5 py-1 hover:bg-zinc-100 hover:text-zinc-800">
           <LogOut className="h-3.5 w-3.5" /> Log out
         </button>
