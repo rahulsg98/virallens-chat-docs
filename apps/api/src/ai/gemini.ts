@@ -2,7 +2,7 @@ import { GoogleGenAI, ThinkingLevel, Type, type Content } from "@google/genai";
 import { config, EMBEDDING_DIMENSIONS } from "../config";
 import { AiUnavailableError, type AiProvider, type AnswerDraft, type DocumentDescription } from "./provider";
 import { ANSWER_SYSTEM_PROMPT, formatSources } from "./prompts";
-import { RETRYABLE, createLimiter, hintedDelayMs, statusOf, withRetry } from "./retry";
+import { RETRYABLE, createLimiter, hintedDelayMs, isTimeoutError, statusOf, withRetry } from "./retry";
 
 const limit = createLimiter(3);
 const EMBED_BATCH = 50;
@@ -23,8 +23,6 @@ const unavailableUntil = new Map<string, number>();
 /** Models that rejected the thinking setting; they're called without it. */
 const noThinkingSupport = new Set<string>();
 
-const isTimeout = (err: unknown) =>
-  err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError" || /aborted|timed? ?out/i.test(err.message));
 
 /** A 429 whose quota resets in more than a minute (e.g. the free tier's requests-per-day). */
 function longQuotaWaitMs(err: unknown): number | undefined {
@@ -70,7 +68,7 @@ async function generateJson<T>(model: string, contents: Content[], schema: objec
               },
             }),
           // Fewer attempts per model when there's another model to fall back to.
-          { attempts: isLast ? 3 : 2, label: m },
+          { attempts: isLast ? 3 : 2, retrySlow: isLast, label: m },
         ),
       );
       if (!res.text) throw new Error(`Empty response from ${m} (finish: ${res.candidates?.[0]?.finishReason})`);
@@ -95,8 +93,8 @@ async function generateJson<T>(model: string, contents: Content[], schema: objec
         console.warn(`[ai] ${m} unavailable (${status === 404 ? "model not found" : "quota used up"}); skipping it for now`);
         continue;
       }
-      if (isTimeout(err)) {
-        console.warn(`[ai] ${m} timed out after ${opts.timeoutMs / 1000}s; trying the next model`);
+      if (isTimeoutError(err) || status === 504) {
+        console.warn(`[ai] ${m} too slow (${status === 504 ? "504" : `over ${opts.timeoutMs / 1000}s`}); trying the next model`);
         continue;
       }
       // Overloaded or rate-limited after retries: try the next model. Anything else is a real error.
@@ -109,7 +107,7 @@ async function generateJson<T>(model: string, contents: Content[], schema: objec
 /** Fast model: rerank, rewrite, summaries. Short time limit. */
 const FAST_TIMEOUT_MS = 30_000;
 /** Answer model: time limit for one model's attempt; the next fallback gets its own. */
-const ANSWER_TIMEOUT_MS = 60_000;
+const ANSWER_TIMEOUT_MS = 40_000;
 
 const userText = (text: string): Content[] => [{ role: "user", parts: [{ text }] }];
 

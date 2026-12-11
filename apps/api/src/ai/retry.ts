@@ -30,7 +30,7 @@ export function hintedDelayMs(err: unknown): number | undefined {
 
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  { attempts = 5, baseMs = 1500, maxWaitMs = 8_000, label = "AI call" } = {},
+  { attempts = 5, baseMs = 1500, maxWaitMs = 8_000, retrySlow = true, label = "AI call" } = {},
 ): Promise<T> {
   for (let i = 1; ; i++) {
     try {
@@ -39,6 +39,9 @@ export async function withRetry<T>(
       const status = statusOf(err);
       const retryable = status === undefined ? isNetworkError(err) : RETRYABLE.has(status);
       if (!retryable || i >= attempts) throw err;
+      // A 504 or timeout means the model hung. Retrying the same model usually hangs again,
+      // so callers with a fallback model pass retrySlow: false and move on instead.
+      if (!retrySlow && (status === 504 || status === 408 || isTimeoutError(err))) throw err;
       // A long hint (e.g. a daily quota resetting in hours) means waiting won't help: let the caller fall back now.
       const hinted = hintedDelayMs(err);
       if (hinted !== undefined && hinted > maxWaitMs) throw err;
@@ -49,6 +52,10 @@ export async function withRetry<T>(
       await sleep(wait);
     }
   }
+}
+
+export function isTimeoutError(err: unknown) {
+  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError" || /aborted|timed? ?out/i.test(err.message));
 }
 
 function isNetworkError(err: unknown) {

@@ -194,6 +194,12 @@ describe("AI retries", () => {
     expect(calls).toBe(1);
     expect(Date.now() - started).toBeLessThan(1000);
   });
+  it("doesn't retry a hung call (504) when a fallback model can take over", async () => {
+    let calls = 0;
+    const hung = Object.assign(new Error("Gateway timeout"), { status: 504 });
+    await expect(withRetry(async () => (calls++, Promise.reject(hung)), { retrySlow: false, label: "test" })).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
 });
 
 describe("privacy and versions in retrieval", () => {
