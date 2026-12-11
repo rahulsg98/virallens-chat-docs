@@ -31,6 +31,13 @@ const envSchema = z.object({
   INGEST_WORKER: z.enum(["true", "false"]).default("true"),
   // Optional at boot so auth/tests run without a key; AI features check for it when called.
   GEMINI_API_KEY: z.string().trim().optional(),
+  /** With a key set, Claude writes answers, reranks, rewrites and transcribes; Gemini only embeds. */
+  ANTHROPIC_API_KEY: z.string().trim().optional(),
+  AI_PROVIDER: z.enum(["claude", "gemini"]).optional(),
+  CLAUDE_CHAT_MODEL: z.string().default("claude-opus-5-5"),
+  CLAUDE_FAST_MODEL: z.string().default("claude-haiku-5-5"),
+  /** How hard the answer model thinks: low is fastest; medium is safer on multi-step calculations. */
+  CLAUDE_ANSWER_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),
   GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash"),
   GEMINI_FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),

@@ -4,7 +4,7 @@ import { ai } from "../ai";
 import { db, schema } from "../db/client";
 import { HttpError, notFound } from "../lib/errors";
 import { config } from "../config";
-import { hybridSearch, rerank } from "../rag/retrieve";
+import { citedCandidates, hybridSearch, mergeCandidates, rerank } from "../rag/retrieve";
 import { sectionFor, verifyAnswer } from "../rag/verify";
 import { REDACTED_ANSWER } from "./documents";
 
@@ -174,7 +174,7 @@ export async function ask(
   if (scope) await assertOwnedDocuments(userId, scope);
 
   const history = await db
-    .select({ role: messages.role, content: messages.content, outcome: messages.outcome })
+    .select({ id: messages.id, role: messages.role, content: messages.content, outcome: messages.outcome })
     .from(messages)
     .where(and(eq(messages.chatId, chat.id), eq(messages.userId, userId)))
     .orderBy(desc(messages.createdAt))
@@ -207,9 +207,16 @@ export async function ask(
     }
 
     emit({ type: "status", stage: "Searching your documents" });
-    const candidates = await hybridSearch(userId, question, scope);
+    // A follow-up reconsiders the passages the previous answer used, as well as what a new search finds.
+    const lastAnswer = usable.findLast((h) => h.role === "assistant" && (h.outcome === "answered" || h.outcome === "partial"));
+    const citedIds = lastAnswer
+      ? (await db.select({ chunkId: citations.chunkId }).from(citations).where(and(eq(citations.messageId, lastAnswer.id), eq(citations.userId, userId))))
+          .flatMap((c) => (c.chunkId ? [c.chunkId] : []))
+      : [];
+    const carried = await citedCandidates(userId, [...new Set(citedIds)], scope);
+    const candidates = mergeCandidates(carried, await hybridSearch(userId, question, scope));
     emit({ type: "status", stage: `Reading ${candidates.length} passage${candidates.length === 1 ? "" : "s"}` });
-    const sources = await rerank(question, candidates);
+    const sources = await rerank(question, candidates, new Set(carried.map((c) => c.chunkId)));
     if (!sources.length) return await finish(NOT_FOUND_ANSWER, "not_found");
 
     emit({ type: "status", stage: `Writing an answer from ${sources.length} passage${sources.length === 1 ? "" : "s"}` });

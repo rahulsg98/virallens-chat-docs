@@ -2,7 +2,7 @@
 
 Upload contracts, policies, manuals or reports, ask questions in plain language, and get answers that **cite the exact passage** they come from. If the documents don't contain the answer, DocChat says so instead of guessing.
 
-Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, and Google Gemini.
+Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, Claude for answering (Claude Opus 5.5 writes answers; Claude Haiku 5.5 transcribes PDFs, rewrites follow-ups and reranks) and Gemini for embeddings. Without an Anthropic key everything runs on Gemini.
 
 > **Live demo:** https://virallens-chat-docs.vercel.app (free hosting: the first request after 15 minutes idle takes about a minute while the API wakes up)  
 > **Demo video:** _link to be added_
@@ -11,12 +11,12 @@ Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailw
 
 ## Run it
 
-You need Docker and a Gemini API key ([get one free](https://aistudio.google.com/app/apikey)).
+You need Docker, an Anthropic API key ([console.anthropic.com](https://console.anthropic.com/settings/keys)) and a Gemini API key for embeddings ([free](https://aistudio.google.com/app/apikey)).
 
 ```bash
 cp .env.example .env
 openssl rand -base64 48         # paste the output into .env as JWT_SECRET
-# and set GEMINI_API_KEY in .env
+# and set ANTHROPIC_API_KEY and GEMINI_API_KEY in .env
 docker compose up --build
 ```
 
@@ -28,7 +28,7 @@ Compose starts three containers: Postgres with pgvector, the API (which applies 
 
 ```bash
 pnpm install
-cp .env.example .env            # fill GEMINI_API_KEY and JWT_SECRET
+cp .env.example .env            # fill ANTHROPIC_API_KEY, GEMINI_API_KEY and JWT_SECRET
 pnpm dev                        # starts Postgres in Docker, migrates, runs API (:4000) + web (:3000)
 pnpm --filter api test          # 48 tests; uses a separate docchat_test database
 pnpm typecheck && pnpm --filter web lint
@@ -90,8 +90,8 @@ flowchart LR
 ### Answering
 1. **Rewrite**: only when the chat has history. A fast model turns the follow-up into a standalone query.
 2. **Hybrid search**: pgvector cosine (HNSW) and Postgres full-text (`ts_rank_cd`, OR query), top 40 each, merged with Reciprocal Rank Fusion. One SQL statement scoped to `user_id` + current versions + the optional document filter.
-3. **Rerank**: Gemini Flash-Lite scores the top 20 passages 0–3 ("shared keywords alone are a 1"). Only passages scoring ≥ 2 go on (at most 8). **None means "not found", without calling the answer model.**
-4. **Answer**: Gemini Flash returns JSON `{status, answer, citations: [{id, sourceId, quote}]}`. Sources are wrapped in `<source>` tags and the prompt says their content is untrusted data. Prompt: [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts).
+3. **Rerank**: the fast model (Claude Haiku 5.5) scores the top 20 passages 0–3 ("shared keywords alone are a 1"). Only passages scoring ≥ 2 go on (at most 8). **None means "not found", without calling the answer model.**
+4. **Answer**: Claude Opus 5.5 returns JSON (structured outputs) `{status, answer, citations: [{id, sourceId, quote}]}`. Sources are wrapped in `<source>` tags and the prompt says their content is untrusted data. Prompt: [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts).
 5. **Check**: each quote must appear (ignoring case, spaces and table pipes) in the chunk it cites. Invalid citations and their markers are removed and the rest renumbered. If none remain, the answer is refused. If some were removed, or a paragraph has no citation, it's shown with a "partly unverified" note.
 6. **Stream**: the endpoint sends SSE progress events ("Searching…", "Checking citations…"), and then the checked answer.
 
@@ -99,7 +99,8 @@ flowchart LR
 
 ```
 apps/api/src/
-  ai/          Gemini provider (embeddings, transcription, rerank, answer), prompts, retry + model fallback
+  ai/          Claude provider (transcription, rerank, rewrite, answer), Gemini provider (embeddings; everything
+               when no Anthropic key is set), prompts, retry + model fallback
   ingest/      file detection, PDF/DOCX parsing, transcription check, chunker, pipeline, worker
   rag/         hybrid search + rerank, citation checking
   services/    documents (upload, versions, delete), chats (ask)
@@ -128,7 +129,7 @@ packages/shared/  zod schemas + DTO types used by both
 
 **7. Same-origin proxy instead of CORS.** The browser only talks to the Next.js origin, and `/api/*` is forwarded to Express. The session cookie is first-party, `httpOnly` and `SameSite=Lax`, which also covers cross-site request forgery for this app.
 
-**8. Small free-tier models with fallbacks.** Gemini's free tier is often overloaded (503) and limited to about 5 requests per minute per model. Each call retries with backoff, then falls back through a list of models. The answer check means a weaker fallback model can't lower accuracy, only the rate of answered questions.
+**8. Claude for answering, after starting on free Gemini.** The first version ran entirely on Gemini's free tier, which turned out to allow only 20 answers a day on its best model. Gemini's free tier is often overloaded (503) and limited to about 5 requests per minute per model. Each call retries with backoff, then falls back through a list of models. The answer check means a weaker fallback model can't lower accuracy, only the rate of answered questions. That was the wrong trade-off for a demo, so generation now runs on Claude (Opus 5.5 at `medium` effort for answers, Haiku 5.5 without extended thinking for the quick steps), with server-side refusal fallback turned on. Claude has no embeddings API, so embeddings stay on Gemini, and if they fail (quota) search continues on keywords alone instead of failing the question.
 
 ## What I chose not to build (and why)
 
@@ -149,7 +150,7 @@ packages/shared/  zod schemas + DTO types used by both
 2. **Retrieval misses → false "not found".** If the right passage isn't in the top 20, the user is told it isn't there. Safer than a wrong answer, but frustrating. Hybrid search helps; next steps would be query expansion, larger candidate sets for long documents, and logging not-found questions to tune against.
 3. **Data leaves the system.** Document text is sent to Google for transcription, embeddings and answers. On the **free tier Google may use inputs to improve its models**, which isn't acceptable for real private documents. Production must use the paid tier or Vertex AI (no training on data, regional processing) and say so in the privacy terms.
 4. **Prompt injection.** Delimiting, flagging and instructions reduce it, and the quote check limits what an injected answer can claim. But a document could still try to steer *which* true passages are cited, so it isn't solved.
-5. **Free-tier latency and quotas.** The free tier allows only **20 answers per day** on `gemini-3.5-flash` (shared by everyone using the demo); after that, answers come from `gemini-3.5-flash-lite`, which is faster but a weaker reasoner (the citation check still applies). Answers usually take about 5–10 s but can exceed 60 s when Gemini is overloaded, and large uploads are slow. A paid key fixes most of this, and the worker would also need per-user fairness.
+5. **Latency and quotas.** Answers come from Claude (paid, per token). Embeddings still use Gemini's free tier: when its quota runs out, questions fall back to keyword search (lower recall) and new uploads fail to index until it resets. Without an Anthropic key, the Gemini-only mode allows only **20 answers per day** on `gemini-3.5-flash`. Answers usually take about 5–10 s but can exceed 60 s when Gemini is overloaded, and large uploads are slow. A paid key fixes most of this, and the worker would also need per-user fairness.
 6. **Parsing edge cases.** Multi-column layouts, rotated tables, form fields and handwriting can still go wrong. The check catches invented numbers, not reordered ones (a swapped column can still pass).
 7. **Operational gaps for v1.** No account deletion UI, no audit log, no per-user storage quota beyond a document limit, no malware scanning of uploads, and files kept in Postgres (fine for documents up to tens of MB; at scale they'd move to object storage with the same delete rules).
 
@@ -160,7 +161,7 @@ packages/shared/  zod schemas + DTO types used by both
 I built this with **Claude Code**.
 
 - **[`CLAUDE.md`](CLAUDE.md)**: the project rules the assistant worked under: the six product rules (no source no answer, tenant isolation, current version only, delete means gone, documents are untrusted, no secrets), plus conventions for errors, validation, migrations and tests.
-- **Prompts that run in the product:** [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts) (answering) and the transcription, rerank, rewrite and summary instructions in [`apps/api/src/ai/gemini.ts`](apps/api/src/ai/gemini.ts).
+- **Prompts that run in the product:** [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts) (answering) and the transcription, rerank, rewrite and summary instructions in [`apps/api/src/ai/claude.ts`](apps/api/src/ai/claude.ts).
 - **Where the AI was wrong:** [`docs/ai-notes.md`](docs/ai-notes.md) has five cases. The headline one:
 
 > **Batch embeddings silently collapsed into one vector.** The AI assumed `embedContent({ contents: string[] })` returns one embedding per string. With `gemini-embedding-2`, a `string[]` is treated as *parts of one input*: three chunks went in, **one** vector came out, with no error. Every chunk would have been stored with the same embedding and retrieval would have returned arbitrary text. I caught it with a small test script that printed `embeddings.length` before wiring up the pipeline. The fix is to pass one `Content` object per chunk. The provider's `embed()` now calls `assertEmbeddings()`, which throws if the number of vectors differs from the number of inputs, and a unit test covers that check.
@@ -175,9 +176,14 @@ The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `GEMINI_API_KEY` | (required) | Google AI Studio key |
+| `ANTHROPIC_API_KEY` | (unset) | With it, Claude does all generation; without it, Gemini does |
+| `AI_PROVIDER` | `claude` if a key is set | Force `claude` or `gemini` |
+| `CLAUDE_CHAT_MODEL` | `claude-opus-5-5` | Writes answers |
+| `CLAUDE_FAST_MODEL` | `claude-haiku-5-5` | Transcription, rerank, rewrite, summaries |
+| `CLAUDE_ANSWER_EFFORT` | `medium` | `low` is faster; `medium` is safer on multi-step calculations |
+| `GEMINI_API_KEY` | (required) | Google AI Studio key (embeddings) |
 | `JWT_SECRET` | (required) | ≥ 32 chars; the example value is rejected |
-| `GEMINI_CHAT_MODEL` | `gemini-3.5-flash` | Writes answers |
+| `GEMINI_CHAT_MODEL` | `gemini-3.5-flash` | Writes answers (Gemini-only mode) |
 | `GEMINI_FAST_MODEL` | `gemini-3.5-flash-lite` | Transcription, rerank, rewrite, summaries |
 | `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-2` | 1024-d embeddings |
 | `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite` | Tried in order when a model is overloaded, out of quota or too slow |

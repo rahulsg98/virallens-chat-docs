@@ -153,6 +153,32 @@ describe("asking questions", () => {
     await askIn(alice.cookie, chatId, "And after 3 years?");
     expect(seen).toEqual(["2:And after 3 years?"]); // first question had no history, so no rewrite
   });
+  it("keeps the passages the previous answer cited when a follow-up's search wouldn't find them", async () => {
+    await uploadReady(alice.cookie, "mileage.md", "# Mileage\n\nPrivate cars are reimbursed at 0.30 EUR per km.");
+    const chatId = await newChat(alice.cookie);
+    setAi(fakeAi({ answer: citing("Annual leave is 20 days per year") }));
+    await askIn(alice.cookie, chatId, "How much annual leave?");
+    let seen: string[] = [];
+    setAi(fakeAi({
+      rewriteQuery: async () => "private car mileage rate",
+      // The reranker only likes the mileage passage for the new wording.
+      rerank: async (_q, p) => p.map((x) => ({ id: x.id, score: x.text.includes("0.30 EUR") ? 3 : 0 })),
+      answer: async (q, sources) => ((seen = sources.map((x) => x.text)), citing("Annual leave is 20 days per year")(q, sources)),
+    }));
+    await askIn(alice.cookie, chatId, "And how much for 100 km by car, plus the leave?");
+    expect(seen.some((t) => t.includes("0.30 EUR"))).toBe(true);
+    expect(seen.some((t) => t.includes("Annual leave is 20 days per year"))).toBe(true);
+  });
+
+  it("still answers from keyword search when embeddings are unavailable", async () => {
+    setAi(fakeAi({
+      embed: async () => Promise.reject(Object.assign(new Error("quota exceeded"), { status: 429 })),
+      answer: citing("Annual leave is 20 days per year"),
+    }));
+    const { events } = await askIn(alice.cookie, await newChat(alice.cookie), "How many days of annual leave?");
+    expect(answerOf(events).outcome).toBe("answered");
+  });
+
   it("gives up with a clear message when the AI is too slow, and saves exactly one answer", async () => {
     const original = config.ASK_TIMEOUT_MS;
     config.ASK_TIMEOUT_MS = 300;

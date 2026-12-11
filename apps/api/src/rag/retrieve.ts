@@ -35,8 +35,14 @@ function keywordQuery(text: string): string | null {
  * Ownership and currency are enforced in SQL, not in application code after the fact.
  */
 export async function hybridSearch(userId: string, query: string, documentIds: string[] | null): Promise<Candidate[]> {
-  const [vector] = await ai().embed([query], "query");
-  const vec = pgvector.toSql(vector!);
+  // If embeddings are unavailable (quota, outage), search by keywords alone rather than fail the question.
+  let vec: string | null = null;
+  try {
+    const [vector] = await ai().embed([query], "query");
+    vec = pgvector.toSql(vector!);
+  } catch (err) {
+    console.warn("Embedding the query failed; using keyword search only:", (err as Error).message.slice(0, 200));
+  }
   const kw = keywordQuery(query);
   const scope = documentIds?.length ? sql`AND c.document_id IN (${sql.join(documentIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``;
 
@@ -47,12 +53,15 @@ export async function hybridSearch(userId: string, query: string, documentIds: s
       JOIN document_versions v ON v.id = c.version_id AND v.is_current AND v.user_id = ${userId}
       WHERE c.user_id = ${userId} ${scope}
     ),
-    semantic AS (
+    semantic AS (${
+      vec === null
+        ? sql`SELECT id, 0::bigint AS rank FROM eligible WHERE false`
+        : sql`
       SELECT id, row_number() OVER (ORDER BY embedding <=> ${vec}::vector) AS rank
       FROM eligible
       ORDER BY embedding <=> ${vec}::vector
-      LIMIT ${PER_METHOD}
-    ),
+      LIMIT ${PER_METHOD}`
+    }),
     keyword AS (
       SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, q) DESC) AS rank
       FROM eligible, to_tsquery('english', ${kw ?? ""}) q
@@ -78,8 +87,36 @@ export async function hybridSearch(userId: string, query: string, documentIds: s
   return rows.rows.map((r) => ({ ...r, rrf: Number(r.rrf) }));
 }
 
-/** Keep only passages the reranker judges useful. An empty result means "not in your documents". */
-export async function rerank(question: string, candidates: Candidate[]): Promise<Candidate[]> {
+/**
+ * The passages a previous answer cited, if they are still in the user's current versions (and in scope).
+ * A follow-up ("and if they also drive 250 km?") builds on them even when a new search wouldn't find them.
+ */
+export async function citedCandidates(userId: string, chunkIds: string[], documentIds: string[] | null): Promise<Candidate[]> {
+  if (!chunkIds.length) return [];
+  const scope = documentIds?.length ? sql`AND c.document_id IN (${sql.join(documentIds.map((id) => sql`${id}::uuid`), sql`, `)})` : sql``;
+  const rows = await db.execute<Omit<Candidate, "rrf">>(sql`
+    SELECT c.id AS "chunkId", c.document_id AS "documentId", d.title AS "documentTitle",
+           v.version_number AS "versionNumber", c.page_start AS "pageStart", c.page_end AS "pageEnd",
+           c.heading, c.content
+    FROM chunks c
+    JOIN document_versions v ON v.id = c.version_id AND v.is_current AND v.user_id = ${userId}
+    JOIN documents d ON d.id = c.document_id
+    WHERE c.user_id = ${userId} AND c.id IN (${sql.join(chunkIds.map((id) => sql`${id}::uuid`), sql`, `)}) ${scope}
+  `);
+  return rows.rows.map((r) => ({ ...r, rrf: 1 }));
+}
+
+/** Put the carried-over passages first, then search results, without duplicates. */
+export function mergeCandidates(carried: Candidate[], found: Candidate[]): Candidate[] {
+  const seen = new Set(carried.map((c) => c.chunkId));
+  return [...carried, ...found.filter((c) => !seen.has(c.chunkId))];
+}
+
+/**
+ * Keep only passages the reranker judges useful. An empty result means "not in your documents".
+ * Passages in keep (cited by the previous answer) survive whatever the reranker says about the new wording.
+ */
+export async function rerank(question: string, candidates: Candidate[], keep: Set<string> = new Set()): Promise<Candidate[]> {
   if (!candidates.length) return [];
   const scores = await ai().rerank(
     question,
@@ -90,7 +127,7 @@ export async function rerank(question: string, candidates: Candidate[]): Promise
   );
   const byId = new Map(scores.map((s) => [s.id, s.score]));
   return candidates
-    .map((c, i) => ({ ...c, score: byId.get(i + 1) ?? 0 }))
+    .map((c, i) => ({ ...c, score: Math.max(byId.get(i + 1) ?? 0, keep.has(c.chunkId) ? MIN_SCORE : 0) }))
     .filter((c) => c.score >= MIN_SCORE)
     .sort((a, b) => b.score! - a.score! || b.rrf - a.rrf)
     .slice(0, MAX_SOURCES);
