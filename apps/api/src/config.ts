@@ -1,0 +1,37 @@
+import { resolve } from "node:path";
+import dotenv from "dotenv";
+import { z } from "zod";
+
+// Load .env from the api folder or the repo root (whichever exists). Real env vars win.
+dotenv.config({
+  path: [resolve(process.cwd(), ".env"), resolve(process.cwd(), "../../.env")],
+  quiet: true,
+});
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  DATABASE_URL: z.string().url(),
+  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  API_PORT: z.coerce.number().int().default(4000),
+  WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
+  STORAGE_DIR: z.string().default("./storage"),
+  MAX_UPLOAD_MB: z.coerce.number().positive().default(50),
+  // Optional at boot so auth/tests run without a key; AI features check for it when called.
+  GEMINI_API_KEY: z.string().trim().optional(),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-3.8-flash"),
+  GEMINI_FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
+  GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
+});
+
+const parsed = envSchema.safeParse(process.env);
+if (!parsed.success) {
+  console.error("Invalid environment configuration:");
+  for (const issue of parsed.error.issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
+  process.exit(1);
+}
+
+export const config = parsed.data;
+export const isProd = config.NODE_ENV === "production";
+
+/** Fixed in the schema. Gemini embedding models are asked for 1024 dims via `outputDimensionality`. */
+export const EMBEDDING_DIMENSIONS = 1024;

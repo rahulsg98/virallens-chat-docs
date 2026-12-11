@@ -1,0 +1,13 @@
+{
+  "name": "virallens-chat-docs",
+  "private": true,
+  "packageManager": "pnpm@11.5.2",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "dev": "docker compose up -d db && pnpm --filter api db:migrate && pnpm -r --parallel --filter api --filter web dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r test",
+    "typecheck": "pnpm -r typecheck",
+    "start": "docker compose up --build"
+  }
+}
