@@ -34,7 +34,7 @@ const envSchema = z.object({
   /** With a key set, Claude writes answers, reranks, rewrites and transcribes; Gemini only embeds. */
   ANTHROPIC_API_KEY: z.string().trim().optional(),
   AI_PROVIDER: z.enum(["claude", "gemini"]).optional(),
-  CLAUDE_CHAT_MODEL: z.string().default("claude-opus-5-5"),
+  CLAUDE_CHAT_MODEL: z.string().default("claude-sonnet-5-5"),
   CLAUDE_FAST_MODEL: z.string().default("claude-haiku-5-5"),
   /** How hard the answer model thinks: low is fastest; medium is safer on multi-step calculations. */
   CLAUDE_ANSWER_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),

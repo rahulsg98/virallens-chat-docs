@@ -26,7 +26,7 @@ interface CallOptions {
   maxTokens: number;
   timeoutMs: number;
   effort: Effort;
-  /** Haiku: skip thinking for simple jobs (rerank, rewrite). Opus 5.5 always thinks; effort controls how much. */
+  /** Haiku: skip thinking for simple jobs (rerank, rewrite). The answer model thinks adaptively; effort caps how much. */
   noThinking?: boolean;
 }
 
@@ -43,7 +43,7 @@ async function structured<S extends z.ZodType>(schema: S, opts: CallOptions): Pr
       output_config: { effort: opts.effort, format: { type: "json_schema", schema: z.toJSONSchema(schema) } },
       ...(isHaiku && opts.noThinking ? { thinking: { type: "disabled" as const } } : {}),
       // If a safety classifier wrongly declines (it can happen on policy documents), the API re-runs
-      // the request on a suitable model instead of failing. Haiku has no server-side fallback.
+      // the request on a suitable model instead of failing ("default" picks it). Haiku has no server-side fallback.
       ...(isHaiku ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }),
     },
     { timeout: opts.timeoutMs },

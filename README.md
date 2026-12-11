@@ -2,7 +2,7 @@
 
 Upload contracts, policies, manuals or reports, ask questions in plain language, and get answers that **cite the exact passage** they come from. If the documents don't contain the answer, DocChat says so instead of guessing.
 
-Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, Claude for answering (Claude Opus 5.5 writes answers; Claude Haiku 5.5 transcribes PDFs, rewrites follow-ups and reranks) and Gemini for embeddings. Without an Anthropic key everything runs on Gemini.
+Built for the ViralLens take-home: TypeScript throughout, with a Next.js + Tailwind frontend, an Express backend, Postgres + pgvector, Claude for answering (Claude Sonnet 5.5 writes answers; Claude Haiku 5.5 transcribes PDFs, rewrites follow-ups and reranks) and Gemini for embeddings. Without an Anthropic key everything runs on Gemini.
 
 > **Live demo:** https://virallens-chat-docs.vercel.app (free hosting: the first request after 15 minutes idle takes about a minute while the API wakes up)  
 > **Demo video:** _link to be added_
@@ -91,7 +91,7 @@ flowchart LR
 1. **Rewrite**: only when the chat has history. A fast model turns the follow-up into a standalone query.
 2. **Hybrid search**: pgvector cosine (HNSW) and Postgres full-text (`ts_rank_cd`, OR query), top 40 each, merged with Reciprocal Rank Fusion. One SQL statement scoped to `user_id` + current versions + the optional document filter.
 3. **Rerank**: the fast model (Claude Haiku 5.5) scores the top 20 passages 0–3 ("shared keywords alone are a 1"). Only passages scoring ≥ 2 go on (at most 8). **None means "not found", without calling the answer model.**
-4. **Answer**: Claude Opus 5.5 returns JSON (structured outputs) `{status, answer, citations: [{id, sourceId, quote}]}`. Sources are wrapped in `<source>` tags and the prompt says their content is untrusted data. Prompt: [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts).
+4. **Answer**: Claude Sonnet 5.5 returns JSON (structured outputs) `{status, answer, citations: [{id, sourceId, quote}]}`. Sources are wrapped in `<source>` tags and the prompt says their content is untrusted data. Prompt: [`apps/api/src/ai/prompts.ts`](apps/api/src/ai/prompts.ts).
 5. **Check**: each quote must appear (ignoring case, spaces and table pipes) in the chunk it cites. Invalid citations and their markers are removed and the rest renumbered. If none remain, the answer is refused. If some were removed, or a paragraph has no citation, it's shown with a "partly unverified" note.
 6. **Stream**: the endpoint sends SSE progress events ("Searching…", "Checking citations…"), and then the checked answer.
 
@@ -129,7 +129,7 @@ packages/shared/  zod schemas + DTO types used by both
 
 **7. Same-origin proxy instead of CORS.** The browser only talks to the Next.js origin, and `/api/*` is forwarded to Express. The session cookie is first-party, `httpOnly` and `SameSite=Lax`, which also covers cross-site request forgery for this app.
 
-**8. Claude for answering, after starting on free Gemini.** The first version ran entirely on Gemini's free tier, which turned out to allow only 20 answers a day on its best model. Gemini's free tier is often overloaded (503) and limited to about 5 requests per minute per model. Each call retries with backoff, then falls back through a list of models. The answer check means a weaker fallback model can't lower accuracy, only the rate of answered questions. That was the wrong trade-off for a demo, so generation now runs on Claude (Opus 5.5 at `medium` effort for answers, Haiku 5.5 without extended thinking for the quick steps), with server-side refusal fallback turned on. Claude has no embeddings API, so embeddings stay on Gemini, and if they fail (quota) search continues on keywords alone instead of failing the question.
+**8. Claude for answering, after starting on free Gemini.** The first version ran entirely on Gemini's free tier, which turned out to allow only 20 answers a day on its best model. Gemini's free tier is often overloaded (503) and limited to about 5 requests per minute per model. Each call retries with backoff, then falls back through a list of models. The answer check means a weaker fallback model can't lower accuracy, only the rate of answered questions. That was the wrong trade-off for a demo, so generation now runs on Claude (Sonnet 5.5 at `medium` effort for answers, Haiku 5.5 without extended thinking for the quick steps), with server-side refusal fallback turned on. Claude has no embeddings API, so embeddings stay on Gemini, and if they fail (quota) search continues on keywords alone instead of failing the question.
 
 ## What I chose not to build (and why)
 
@@ -178,7 +178,7 @@ The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [
 |---|---|---|
 | `ANTHROPIC_API_KEY` | (unset) | With it, Claude does all generation; without it, Gemini does |
 | `AI_PROVIDER` | `claude` if a key is set | Force `claude` or `gemini` |
-| `CLAUDE_CHAT_MODEL` | `claude-opus-5-5` | Writes answers |
+| `CLAUDE_CHAT_MODEL` | `claude-sonnet-5-5` | Writes answers |
 | `CLAUDE_FAST_MODEL` | `claude-haiku-5-5` | Transcription, rerank, rewrite, summaries |
 | `CLAUDE_ANSWER_EFFORT` | `medium` | `low` is faster; `medium` is safer on multi-step calculations |
 | `GEMINI_API_KEY` | (required) | Google AI Studio key (embeddings) |
