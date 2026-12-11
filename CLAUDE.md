@@ -17,7 +17,8 @@ Chat-with-your-documents app using RAG. pnpm monorepo:
 - Express 5: async handlers can throw; `HttpError` maps to JSON `{ error: { code, message } }`.
 - Validate all input with zod (schemas in `packages/shared` when the web app also needs them).
 - Schema changes: edit `apps/api/src/db/schema.ts`, then `pnpm --filter api db:generate`. Commit the SQL.
-- Tests: `pnpm --filter api test` (needs `docker compose up -d db`). Add a test for every privacy/version/delete rule.
+- Tests: `pnpm --filter api test` (needs `docker compose up -d db`). They use a separate `docchat_test` database, created and migrated automatically. Add a test for every privacy/version/delete rule.
+- Web: client-side workspace at `/` (no URL hooks, so it works with Cache Components). The API returns `{ error: { code, message } }`; show `message` to users.
 - Next.js 16 differs from older versions: read `apps/web/node_modules/next/dist/docs/` before using an unfamiliar API.
 
 ## AI mistakes log

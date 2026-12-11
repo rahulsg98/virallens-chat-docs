@@ -206,3 +206,22 @@ describe("privacy and versions in retrieval", () => {
     expect(list.map((c: { id: string }) => c.id)).not.toContain(chatId);
   });
 });
+
+describe("withTableHeader", () => {
+  it("adds the table header to a quoted row, verbatim from the source", async () => {
+    const { withTableHeader } = await import("../src/rag/verify");
+    const src = "Intro text.\n\n| Tier | Hotel | Meals |\n| --- | --- | --- |\n| Tier 1 | 220 | 70 |\n| Tier 2 | 160 | 55 |";
+    expect(withTableHeader(src, "| Tier 1 | 220 | 70 |")).toBe("| Tier | Hotel | Meals |\n| --- | --- | --- |\n| Tier 1 | 220 | 70 |");
+    expect(withTableHeader(src, "Intro text.")).toBe("Intro text.");
+  });
+});
+
+describe("sectionFor", () => {
+  it("uses the nearest heading above the quote, not the chunk's first section", async () => {
+    const { sectionFor } = await import("../src/rag/verify");
+    const content = "## Flights\n\nEconomy only.\n\n## Daily allowances\n\n| Tier | Meals |\n| --- | --- |\n| Tier 2 | 55 |";
+    expect(sectionFor(content, "Travel Policy > Flights", "| Tier | Meals |\n| --- | --- |\n| Tier 2 | 55 |")).toBe("Travel Policy > Daily allowances");
+    expect(sectionFor(content, "Travel Policy > Flights", "Economy only.")).toBe("Travel Policy > Flights");
+    expect(sectionFor("No headings here.", null, "No headings")).toBeNull();
+  });
+});

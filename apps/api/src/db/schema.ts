@@ -149,6 +149,7 @@ export const citations = pgTable(
     versionNumber: integer("version_number"),
     pageStart: integer("page_start"),
     pageEnd: integer("page_end"),
+    section: text("section"),
     quote: text("quote"),
     sourceDeleted: boolean("source_deleted").notNull().default(false),
   },

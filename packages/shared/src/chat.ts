@@ -16,6 +16,8 @@ export interface CitationDTO {
   versionNumber: number | null;
   pageStart: number | null;
   pageEnd: number | null;
+  /** Section heading path the quote comes from, e.g. "Policy > 2. Annual leave". */
+  section: string | null;
   quote: string | null;
   /** current: from the version answers use now; old_version: since replaced; deleted: document gone. */
   sourceStatus: "current" | "old_version" | "deleted";

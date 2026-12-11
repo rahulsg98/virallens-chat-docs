@@ -4,7 +4,7 @@ import { ai } from "../ai";
 import { db, schema } from "../db/client";
 import { notFound } from "../lib/errors";
 import { hybridSearch, rerank } from "../rag/retrieve";
-import { verifyAnswer } from "../rag/verify";
+import { sectionFor, verifyAnswer } from "../rag/verify";
 import { REDACTED_ANSWER } from "./documents";
 
 const { chats, messages, citations, documents, documentVersions: versions } = schema;
@@ -77,6 +77,7 @@ async function attachCitations(userId: string, msgs: (typeof messages.$inferSele
         versionNumber: c.versionNumber,
         pageStart: c.pageStart,
         pageEnd: c.pageEnd,
+        section: c.section,
         quote: c.quote,
         sourceStatus: !c.documentId
           ? "deleted"
@@ -115,7 +116,17 @@ async function saveAssistant(
   chatId: string,
   content: string,
   outcome: MessageOutcome,
-  cites: { marker: number; chunkId: string; documentId: string; documentTitle: string; versionNumber: number; pageStart: number | null; pageEnd: number | null; quote: string }[] = [],
+  cites: {
+    marker: number;
+    chunkId: string;
+    documentId: string;
+    documentTitle: string;
+    versionNumber: number;
+    pageStart: number | null;
+    pageEnd: number | null;
+    section: string | null;
+    quote: string;
+  }[] = [],
 ) {
   try {
     return await db.transaction(async (tx) => {
@@ -211,6 +222,7 @@ export async function ask(
         versionNumber: c.source.versionNumber,
         pageStart: c.source.pageStart,
         pageEnd: c.source.pageEnd,
+        section: sectionFor(c.source.content, c.source.heading, c.quote),
         quote: c.quote,
       })),
     );
