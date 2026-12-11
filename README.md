@@ -169,7 +169,7 @@ I built this with **Claude Code**.
 
 ## Deployment
 
-The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [`render.yaml`](render.yaml)) and **Neon** (Postgres with pgvector). The browser still talks only to the web origin, which forwards `/api/*` to Render (`API_URL` at build time). Storing files in Postgres is what makes a host with a throwaway disk work. The demo sets `NEXT_PUBLIC_DEMO_NOTICE` (a "don't upload sensitive documents" banner), `DAILY_QUESTION_LIMIT=30` and `MAX_UPLOAD_MB=4` (the Vercel proxy's body limit) to protect the shared free Gemini quota.
+The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [`render.yaml`](render.yaml)) and **Neon** (Postgres with pgvector). Both Vercel and Render are linked to this GitHub repo, so every push to `main` redeploys the web app and the API (the API applies new migrations when it starts). The browser still talks only to the web origin, which forwards `/api/*` to Render (`API_URL` at build time). Storing files in Postgres is what makes a host with a throwaway disk work. The demo sets `NEXT_PUBLIC_DEMO_NOTICE` (a "don't upload sensitive documents" banner), `DAILY_QUESTION_LIMIT=30` and `MAX_UPLOAD_MB=4` (the Vercel proxy's body limit) to protect the shared free Gemini quota.
 
 ## Configuration
 
