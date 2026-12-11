@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import type { AskEvent } from "@docchat/shared";
 import { createApp } from "../src/app";
+import { config } from "../src/config";
 import { pool } from "../src/db/client";
+import { withRetry } from "../src/ai/retry";
 import { setAi, type AnswerSource } from "../src/ai";
 import { processVersion } from "../src/ingest/pipeline";
 import { hybridSearch } from "../src/rag/retrieve";
@@ -150,6 +152,47 @@ describe("asking questions", () => {
     await askIn(alice.cookie, chatId, "How much annual leave?");
     await askIn(alice.cookie, chatId, "And after 3 years?");
     expect(seen).toEqual(["2:And after 3 years?"]); // first question had no history, so no rewrite
+  });
+  it("gives up with a clear message when the AI is too slow, and saves exactly one answer", async () => {
+    const original = config.ASK_TIMEOUT_MS;
+    config.ASK_TIMEOUT_MS = 300;
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    setAi(fakeAi({ answer: async (...args) => (await slow, citing("Annual leave is 20 days per year")(...args)) }));
+    try {
+      const chatId = await newChat(alice.cookie);
+      const { events } = await askIn(alice.cookie, chatId, "How much annual leave?");
+      const msg = answerOf(events);
+      expect(msg.outcome).toBe("error");
+      expect(msg.content).toMatch(/taking longer than it should/);
+      // The slow attempt finishing later must not add a second answer.
+      release();
+      await new Promise((r) => setTimeout(r, 200));
+      const chat = (await request(app).get(`/api/chats/${chatId}`).set("Cookie", alice.cookie)).body;
+      expect(chat.messages.map((m: { role: string }) => m.role)).toEqual(["user", "assistant"]);
+    } finally {
+      config.ASK_TIMEOUT_MS = original;
+    }
+  });
+});
+
+describe("AI retries", () => {
+  const quotaError = (delay: string) =>
+    Object.assign(new Error(`{"error":{"code":429,"details":[{"retryDelay":"${delay}"}]}}`), { status: 429 });
+
+  it("retries short rate limits", async () => {
+    let calls = 0;
+    const result = await withRetry(async () => (++calls < 2 ? Promise.reject(quotaError("0s")) : "ok"), { label: "test" });
+    expect(result).toBe("ok");
+    expect(calls).toBe(2);
+  });
+
+  it("doesn't sleep through a long quota window (e.g. a daily limit); it fails fast so another model can be tried", async () => {
+    let calls = 0;
+    const started = Date.now();
+    await expect(withRetry(async () => (calls++, Promise.reject(quotaError("68340s"))), { label: "test" })).rejects.toThrow();
+    expect(calls).toBe(1);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
 

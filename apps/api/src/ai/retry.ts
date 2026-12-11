@@ -23,14 +23,14 @@ export function statusOf(err: unknown): number | undefined {
 }
 
 /** Gemini 429s carry a RetryInfo hint like "retryDelay":"23s". Respect it when present. */
-function hintedDelayMs(err: unknown): number | undefined {
+export function hintedDelayMs(err: unknown): number | undefined {
   const m = /"retryDelay":\s*"(\d+(?:\.\d+)?)s"/.exec(String((err as Error)?.message ?? ""));
   return m ? Number(m[1]) * 1000 : undefined;
 }
 
 export async function withRetry<T>(
   fn: () => Promise<T>,
-  { attempts = 5, baseMs = 1500, label = "AI call" } = {},
+  { attempts = 5, baseMs = 1500, maxWaitMs = 8_000, label = "AI call" } = {},
 ): Promise<T> {
   for (let i = 1; ; i++) {
     try {
@@ -39,9 +39,12 @@ export async function withRetry<T>(
       const status = statusOf(err);
       const retryable = status === undefined ? isNetworkError(err) : RETRYABLE.has(status);
       if (!retryable || i >= attempts) throw err;
+      // A long hint (e.g. a daily quota resetting in hours) means waiting won't help: let the caller fall back now.
+      const hinted = hintedDelayMs(err);
+      if (hinted !== undefined && hinted > maxWaitMs) throw err;
       const backoff = baseMs * 2 ** (i - 1) + Math.random() * 500;
       // Some 429s hint "0s": never retry faster than 1s, or we just burn the attempts.
-      const wait = Math.min(Math.max(hintedDelayMs(err) ?? backoff, 1000), 60_000);
+      const wait = Math.min(Math.max(hinted ?? backoff, 1000), maxWaitMs);
       console.warn(`${label}: ${status ?? "network error"}, retry ${i}/${attempts - 1} in ${(wait / 1000).toFixed(1)}s`);
       await sleep(wait);
     }

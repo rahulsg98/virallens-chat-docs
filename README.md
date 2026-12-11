@@ -149,7 +149,7 @@ packages/shared/  zod schemas + DTO types used by both
 2. **Retrieval misses → false "not found".** If the right passage isn't in the top 20, the user is told it isn't there. Safer than a wrong answer, but frustrating. Hybrid search helps; next steps would be query expansion, larger candidate sets for long documents, and logging not-found questions to tune against.
 3. **Data leaves the system.** Document text is sent to Google for transcription, embeddings and answers. On the **free tier Google may use inputs to improve its models**, which isn't acceptable for real private documents. Production must use the paid tier or Vertex AI (no training on data, regional processing) and say so in the privacy terms.
 4. **Prompt injection.** Delimiting, flagging and instructions reduce it, and the quote check limits what an injected answer can claim. But a document could still try to steer *which* true passages are cited, so it isn't solved.
-5. **Free-tier latency and quotas.** Answers usually take about 5–10 s but can exceed 60 s when Gemini is overloaded, and large uploads are slow. A paid key fixes most of this, and the worker would also need per-user fairness.
+5. **Free-tier latency and quotas.** The free tier allows only **20 answers per day** on `gemini-3.5-flash` (shared by everyone using the demo); after that, answers come from `gemini-3.5-flash-lite`, which is faster but a weaker reasoner (the citation check still applies). Answers usually take about 5–10 s but can exceed 60 s when Gemini is overloaded, and large uploads are slow. A paid key fixes most of this, and the worker would also need per-user fairness.
 6. **Parsing edge cases.** Multi-column layouts, rotated tables, form fields and handwriting can still go wrong. The check catches invented numbers, not reordered ones (a swapped column can still pass).
 7. **Operational gaps for v1.** No account deletion UI, no audit log, no per-user storage quota beyond a document limit, no malware scanning of uploads, and files kept in Postgres (fine for documents up to tens of MB; at scale they'd move to object storage with the same delete rules).
 
@@ -180,7 +180,8 @@ The public demo runs on free tiers: **Vercel** (web), **Render** (API, Docker, [
 | `GEMINI_CHAT_MODEL` | `gemini-3.5-flash` | Writes answers |
 | `GEMINI_FAST_MODEL` | `gemini-3.5-flash-lite` | Transcription, rerank, rewrite, summaries |
 | `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-2` | 1024-d embeddings |
-| `GEMINI_FALLBACK_MODELS` | `gemini-2.5-flash,gemini-3.5-flash-lite` | Tried in order on 429/503 |
+| `GEMINI_FALLBACK_MODELS` | `gemini-3.5-flash-lite` | Tried in order when a model is overloaded, out of quota or too slow |
+| `ASK_TIMEOUT_MS` | 120000 | Longest wait for one answer before a "try again" message |
 | `MAX_UPLOAD_MB` / `MAX_PDF_PAGES` / `MAX_DOCUMENTS_PER_USER` | 50 / 400 / 100 | Limits |
 | `WEB_PORT` | 3000 | Host port (Docker) |
 | `DAILY_QUESTION_LIMIT` | 0 (off) | Questions per user per 24 h |

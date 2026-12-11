@@ -41,3 +41,11 @@ Places where the AI was wrong and how it was caught.
 **How we caught it:** In a live run every answer failed. The server log showed 503/429 responses with no gap between attempts.
 
 **Fix:** waits are clamped to at least 1 s, each retry is logged, and generation falls back through a list of models when one is overloaded.
+
+## 6. No time limit, unlimited "thinking", and a fallback model that no longer exists
+
+**What the AI did:** Gemini calls had no timeout, the answer model used its default (unlimited) thinking, and the fallback list started with `gemini-2.5-flash`. The retry code also waited up to 60 s on every 429, even when the 429 meant "daily quota used up, try again in 19 hours".
+
+**How we caught it:** A user reported that a calculation across two documents took minutes. A timeline of one question showed the answer model thinking for 3,058 tokens (84 s); in another run the same follow-up took 690 s and then gave up. A quota check showed `gemini-3.5-flash` allows 20 requests per day on the free tier and `gemini-2.5-flash` returns 404 for new keys.
+
+**Fix:** per-call timeouts (30 s fast model, 60 s answer model) that move on to the next model; a model whose daily quota is used up (or that returns 404) is skipped until it resets instead of retried; retries never sleep longer than 8 s; thinking capped at `LOW`; a 2-minute limit per question with a clear "try again" message (and never a second answer if the slow attempt finishes later). Calculations now show their working with a citation for every input number. Same questions: 84-690 s down to about 10 s.

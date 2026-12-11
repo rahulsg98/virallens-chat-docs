@@ -16,6 +16,8 @@ export const NOT_FOUND_ANSWER =
   "I couldn't find this in your documents. Try rephrasing, or check that the right document is uploaded and finished processing.";
 export const NO_DOCUMENTS_ANSWER = "There are no processed documents to search yet. Upload a document and wait until it shows as ready.";
 const ERROR_ANSWER = "Something went wrong while answering. Please try again in a moment.";
+const TIMEOUT_ANSWER =
+  "This is taking longer than it should: the AI service is busy right now. Please try again in a minute.";
 
 const toChatDTO = (c: typeof chats.$inferSelect): ChatDTO => ({
   id: c.id,
@@ -185,12 +187,16 @@ export async function ask(
   }
   emit({ type: "user_message", message: (await attachCitations(userId, [userMsg!]))[0]! });
 
+  // Exactly one assistant message per question, even if a timed-out attempt finishes later.
+  let settled = false;
   const finish = async (content: string, outcome: MessageOutcome, cites?: Parameters<typeof saveAssistant>[4]) => {
+    if (settled) return;
+    settled = true;
     const msg = await saveAssistant(userId, chat.id, content, outcome, cites);
     emit({ type: "assistant_message", message: (await attachCitations(userId, [msg]))[0]! });
   };
 
-  try {
+  const work = async () => {
     if (!(await hasSearchableDocuments(userId, scope))) return await finish(NO_DOCUMENTS_ANSWER, "no_documents");
 
     let question = input.content;
@@ -239,8 +245,25 @@ export async function ask(
         quote: c.quote,
       })),
     );
+  };
+
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new AskTimeoutError()), config.ASK_TIMEOUT_MS);
+  });
+  try {
+    await Promise.race([work(), deadline]);
   } catch (err) {
-    console.error("Answering failed:", err);
-    await finish(ERROR_ANSWER, "error");
+    if (err instanceof AskTimeoutError) {
+      console.warn(`Answering timed out after ${config.ASK_TIMEOUT_MS / 1000}s`);
+      await finish(TIMEOUT_ANSWER, "error");
+    } else {
+      console.error("Answering failed:", err);
+      await finish(ERROR_ANSWER, "error");
+    }
+  } finally {
+    clearTimeout(timer);
   }
 }
+
+class AskTimeoutError extends Error {}

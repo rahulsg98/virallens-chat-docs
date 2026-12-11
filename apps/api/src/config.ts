@@ -35,7 +35,10 @@ const envSchema = z.object({
   GEMINI_FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
   /** Tried in order when a model is overloaded or rate-limited (comma-separated). */
-  GEMINI_FALLBACK_MODELS: z.string().default("gemini-2.5-flash,gemini-3.5-flash-lite"),
+  // gemini-2.5-flash is closed to new API keys, so it is not a default fallback.
+  GEMINI_FALLBACK_MODELS: z.string().default("gemini-3.5-flash-lite"),
+  /** Longest a user waits for one answer before getting a "try again" message. */
+  ASK_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
