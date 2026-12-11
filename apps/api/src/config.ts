@@ -11,7 +11,12 @@ dotenv.config({
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().url(),
-  JWT_SECRET: z.string().min(32, "JWT_SECRET must be at least 32 characters"),
+  JWT_SECRET: z
+    .string()
+    .min(32, "JWT_SECRET must be at least 32 characters")
+    .refine((s) => !s.startsWith("change-me"), "JWT_SECRET is still the example value; generate one with: openssl rand -base64 48"),
+  /** "auto" = secure cookies in production. Set "false" only for plain-http local runs. */
+  COOKIE_SECURE: z.enum(["auto", "true", "false"]).default("auto"),
   API_PORT: z.coerce.number().int().default(4000),
   WEB_ORIGIN: z.string().url().default("http://localhost:3000"),
   STORAGE_DIR: z.string().default("./storage"),
@@ -38,6 +43,7 @@ if (!parsed.success) {
 
 export const config = parsed.data;
 export const isProd = config.NODE_ENV === "production";
+export const secureCookies = config.COOKIE_SECURE === "auto" ? isProd : config.COOKIE_SECURE === "true";
 
 /** Fixed in the schema. Gemini embedding models are asked for 1024 dims via `outputDimensionality`. */
 export const EMBEDDING_DIMENSIONS = 1024;

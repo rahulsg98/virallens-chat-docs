@@ -1,7 +1,7 @@
 import { hash, verify } from "@node-rs/argon2";
 import { SignJWT, jwtVerify } from "jose";
 import type { CookieOptions } from "express";
-import { config, isProd } from "../config";
+import { config, secureCookies } from "../config";
 
 export const SESSION_COOKIE = "docchat_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
@@ -34,7 +34,7 @@ export async function verifySession(token: string): Promise<string | null> {
 
 export const sessionCookieOptions: CookieOptions = {
   httpOnly: true,
-  secure: isProd,
+  secure: secureCookies,
   sameSite: "lax",
   path: "/",
   maxAge: SESSION_TTL_SECONDS * 1000,
