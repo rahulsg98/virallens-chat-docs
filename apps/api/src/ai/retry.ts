@@ -14,10 +14,10 @@ export function createLimiter(max: number) {
   };
 }
 
-const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
+export const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function statusOf(err: unknown): number | undefined {
+export function statusOf(err: unknown): number | undefined {
   if (err && typeof err === "object" && "status" in err && typeof err.status === "number") return err.status;
   return undefined;
 }
@@ -28,7 +28,10 @@ function hintedDelayMs(err: unknown): number | undefined {
   return m ? Number(m[1]) * 1000 : undefined;
 }
 
-export async function withRetry<T>(fn: () => Promise<T>, { attempts = 5, baseMs = 1500 } = {}): Promise<T> {
+export async function withRetry<T>(
+  fn: () => Promise<T>,
+  { attempts = 5, baseMs = 1500, label = "AI call" } = {},
+): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await fn();
@@ -37,7 +40,10 @@ export async function withRetry<T>(fn: () => Promise<T>, { attempts = 5, baseMs 
       const retryable = status === undefined ? isNetworkError(err) : RETRYABLE.has(status);
       if (!retryable || i >= attempts) throw err;
       const backoff = baseMs * 2 ** (i - 1) + Math.random() * 500;
-      await sleep(Math.min(hintedDelayMs(err) ?? backoff, 60_000));
+      // Some 429s hint "0s": never retry faster than 1s, or we just burn the attempts.
+      const wait = Math.min(Math.max(hintedDelayMs(err) ?? backoff, 1000), 60_000);
+      console.warn(`${label}: ${status ?? "network error"}, retry ${i}/${attempts - 1} in ${(wait / 1000).toFixed(1)}s`);
+      await sleep(wait);
     }
   }
 }

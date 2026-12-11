@@ -22,9 +22,11 @@ const envSchema = z.object({
   INGEST_WORKER: z.enum(["true", "false"]).default("true"),
   // Optional at boot so auth/tests run without a key; AI features check for it when called.
   GEMINI_API_KEY: z.string().trim().optional(),
-  GEMINI_CHAT_MODEL: z.string().default("gemini-3.8-flash"),
+  GEMINI_CHAT_MODEL: z.string().default("gemini-3.5-flash"),
   GEMINI_FAST_MODEL: z.string().default("gemini-3.5-flash-lite"),
   GEMINI_EMBEDDING_MODEL: z.string().default("gemini-embedding-2"),
+  /** Tried in order when a model is overloaded or rate-limited (comma-separated). */
+  GEMINI_FALLBACK_MODELS: z.string().default("gemini-2.5-flash,gemini-3.5-flash-lite"),
 });
 
 const parsed = envSchema.safeParse(process.env);

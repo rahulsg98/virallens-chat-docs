@@ -42,6 +42,9 @@ export function fakeAi(overrides: Partial<AiProvider> = {}): AiProvider {
       suggestedQuestions: ["What is this about?"],
       containsInstructionsToAi: false,
     }),
+    rewriteQuery: async (_history, question) => question,
+    rerank: async (_q, passages) => passages.map((p) => ({ id: p.id, score: 3 })),
+    answer: async () => ({ status: "not_found", answer: "Not in the documents.", citations: [] }),
     ...overrides,
   };
 }
